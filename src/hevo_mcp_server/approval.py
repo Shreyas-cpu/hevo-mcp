@@ -112,12 +112,12 @@ def prompt(ep: Endpoint, region: str, path: str | list[str], query: dict[str, An
     lines += ["", ("Approve only if you asked your agent for this change." if ep.is_write else
                    "Approve only if you asked your agent to read it.") + " Your agent cannot approve it for you."]
     if isinstance(path, list):
-        lines += ["", "Targets:", *[f"  {p}" for p in path[:MAX_TARGETS_SHOWN]]]
+        lines += ["", "Targets:", *[f"  {sanitize.clean_text(p)}" for p in path[:MAX_TARGETS_SHOWN]]]
         if len(path) > MAX_TARGETS_SHOWN:
             lines.append(f"  ... and {len(path) - MAX_TARGETS_SHOWN} more")
         lines += ["", f"Technical details: {ep.method} {ep.path} ({ep.name}), one request for each target"]
     else:
-        lines += ["", f"Technical details: {ep.method} {path} ({ep.name})"]
+        lines += ["", f"Technical details: {ep.method} {sanitize.clean_text(path)} ({ep.name})"]
     if query:
         lines += ["Query: " + json.dumps(sanitize.clean(query), default=str)]
     where = connection_fields(body) if body is not None else []
@@ -131,13 +131,33 @@ def prompt(ep: Endpoint, region: str, path: str | list[str], query: dict[str, An
     if used := secret_fields(body):
         # The host named in the secrets line is a string under a host-like key; a boolean or number under a
         # key that merely looks like one (use_private_ip: false) is never "the host".
-        host = next((v for k, v in where if HOST_KEY.search(k.rsplit(".", 1)[-1]) and _is_host_value(v)), None)
         for ref, field in used:
+            host = _host_for(field, where)
             name = ref.split(":", 1)[-1]
             lines += ["", f"Hevo uses the value of your secret file {name} as {field} to connect to "
                       + (f"{host}. Check that {host} is the host of your Source or Destination." if host else
                          "the Source or Destination in this request.")]
     return "\n".join(lines)
+
+
+def _host_for(field: str, where: list[tuple[str, str]]) -> str | None:
+    """The connection host matching `field`, preferring the same top-level section (source vs destination)."""
+    f_parts = field.split(".")
+    f_top = f_parts[0] if f_parts else ""
+    candidates: list[tuple[int, str]] = []
+    for k, v in where:
+        if not (HOST_KEY.search(k.rsplit(".", 1)[-1]) and _is_host_value(v)):
+            continue
+        k_parts = k.split(".")
+        if f_top in ("source", "destination") and k_parts[0] in ("source", "destination") and k_parts[0] != f_top:
+            continue
+        shared = 0
+        for a, b in zip(f_parts, k_parts):
+            if a != b:
+                break
+            shared += 1
+        candidates.append((shared, v))
+    return max(candidates, key=lambda item: item[0])[1] if candidates else None
 
 
 def _is_host_value(text: str) -> bool:
@@ -178,7 +198,7 @@ def _resource(ep: Endpoint, path: str) -> str:
     match = re.fullmatch(pattern, path)
     if not match or not match.groupdict():
         return ""
-    values = [(k, unquote(v)) for k, v in match.groupdict().items()]
+    values = [(k, sanitize.clean_text(unquote(v))) for k, v in match.groupdict().items()]
     rest = ", ".join(f"{k} {v}" for k, v in values[1:])
     return values[0][1] + (f" ({rest})" if rest else "")
 

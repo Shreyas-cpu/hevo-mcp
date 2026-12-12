@@ -181,7 +181,7 @@ def _secret_name(k: str) -> bool:
 
 
 def is_secret_key(key: str) -> bool:
-    return _secret_name(key.strip().lower().replace("-", "_"))
+    return _secret_name(_normal(key))
 
 
 def _normal(key: str) -> str:
@@ -413,7 +413,9 @@ def text_secrets(text: str) -> str:
     if ":" in text and ("key" in low or "token" in low or "cookie" in low):
         text = TEXT_HEADER.sub(lambda m: m[0] if m[3].startswith(REDACTED) else f"{m[1]}{m[2]}{REDACTED}", text)
     if "=" in text:
-        text = TEXT_PAIR.sub(lambda m: m[0] if m[3].startswith(REDACTED[:-1]) else f"{m[1]}{m[2]}{REDACTED}", text)
+        text = TEXT_PAIR.sub(
+            lambda m: m[0] if m[3].startswith((REDACTED[:-1], *REFERENCE_PREFIXES)) else f"{m[1]}{m[2]}{REDACTED}",
+            text)
     if ":" in text and ("pass" in low or "pwd" in low):
         text = TEXT_PROSE_PAIR.sub(
             lambda m: m[0] if m[4].startswith((REDACTED[:-1], *REFERENCE_PREFIXES)) else f"{m[1]}{m[2]}{m[3]}{REDACTED}",

@@ -400,3 +400,35 @@ def test_a_read_that_asks_reaches_hevo_only_when_approved(env, mode, answer, rea
         assert result["script"].startswith("def transform") and len(fake.calls) == 1
     else:
         assert result["error"] == "APPROVAL_DECLINED" and fake.calls == []
+
+
+def test_camelcase_secret_keys_do_not_appear_in_connection_summary():
+    ep, path = BY_NAME["create_destination"], "/api/v2/destinations"
+    body = {"name": "wh", "connector_id": "postgres", "config": {
+        "host": "db.example.com", "databaseName": "analytics",
+        "databasePassword": "fake-password", "connectionString": "fake-conn",
+    }}
+    text = approval.prompt(ep, "us", path, {}, body)
+    connects_line = next(line for line in text.splitlines() if line.startswith("Connects to:"))
+    assert "db.example.com" in connects_line and "analytics" in connects_line
+    assert "fake-password" not in connects_line and "fake-conn" not in connects_line
+
+
+def test_secrets_line_matches_each_secret_to_its_own_section_host():
+    ep, path = BY_NAME["create_pipeline"], "/api/v2/pipelines"
+    body = {
+        "name": "p",
+        "source": {"name": "s", "connector_id": "mysql", "config": {"host": "src.example.com", "password": "$secret_file:src-pw"}},
+        "destination": {"name": "d", "connector_id": "postgres", "config": {"host": "dst.example.com", "password": "$secret_file:dst-pw"}},
+    }
+    text = approval.prompt(ep, "us", path, {}, body)
+    assert "src-pw as source.config.password to connect to src.example.com." in text
+    assert "dst-pw as destination.config.password to connect to dst.example.com." in text
+
+
+def test_prompt_strips_hidden_characters_from_path_targets():
+    ep = BY_NAME["delete_pipeline"]
+    single = approval.prompt(ep, "us", "/api/v2/pipelines/7\x1b[31m\u202e", {}, None)
+    assert "\x1b" not in single and "\u202e" not in single
+    batch = approval.prompt(ep, "us", ["/api/v2/pipelines/7\x1b[31m"], {}, None)
+    assert "\x1b" not in batch
