@@ -861,6 +861,42 @@ def test_fetch_all_hands_back_the_rows_that_fit_and_a_cursor_under_the_size_cap(
     assert out["count"] >= 10 and out["next_cursor"] and out["cursor_param"] == "cursor"
 
 
+def test_fetch_all_counts_the_first_page_against_the_size_cap(env):
+    """A large first page plus a second page must truncate after page 1 instead of exceeding the cap."""
+    def edge(req):
+        n = int(req.url.params.get("cursor", "0"))
+        rows = [{"id": n * 100 + i, "pad": "x" * 200} for i in range(10)]
+        return httpx.Response(200, json={"data": rows, "has_more": n == 0,
+                                         **({"next_cursor": "1"} if n == 0 else {})})
+
+    fake = FakeHevo({("GET", "/api/v2/pipelines"): edge})
+    settings = Settings(max_result_bytes=4000, rate_reads_per_minute=0, rate_writes_per_minute=0)
+
+    async def go():
+        async with Client(create_server(remote=False, settings=settings,
+                                        client=HevoClient(httpx.MockTransport(fake), settings=settings))) as c:
+            return await call(c, "pipelines_read", "list_pipelines", fetch_all=True)
+
+    out = run(go())
+    assert "error" not in out and out["truncated"] is True and out["truncated_reason"] == "size"
+    assert out["count"] == 10 and out["next_cursor"] == "1" and out["cursor_param"] == "cursor"
+
+
+def test_fetch_all_ignores_boolean_limit(env):
+    """A boolean limit must not be treated as an integer page size."""
+    fake = FakeHevo({("GET", "/api/v2/pipelines"): lambda r: httpx.Response(200, json={"data": [], "has_more": False})})
+    settings = Settings(max_rows=0, rate_reads_per_minute=0, rate_writes_per_minute=0)
+
+    async def go():
+        async with Client(create_server(remote=False, settings=settings,
+                                        client=HevoClient(httpx.MockTransport(fake), settings=settings))) as c:
+            return await call(c, "pipelines_read", "list_pipelines", fetch_all=True, query={"limit": True})
+
+    out = run(go())
+    assert "error" not in out
+    assert fake.calls[0].url.params["limit"] == "true"
+
+
 def test_fetch_all_never_asks_for_more_rows_than_the_cap_leaves(env):
     def edge(req):
         limit = int(req.url.params["limit"])
