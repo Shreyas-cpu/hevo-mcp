@@ -315,3 +315,25 @@ def test_hevos_own_message_leads_and_generic_hints_fill_only_a_silence(env):
                                        "a workflow that is still in draft. If the request itself was fine, retry later")
     assert draft["message"].endswith("The write may have happened. Read the resource back before you retry.")
     assert draft["write_outcome"] == "unknown"
+
+
+def test_standard_error_ticket_is_recorded_in_tool_and_audit_logs(env, caplog, no_wait):
+    caplog.set_level("INFO", logger="hevo_mcp")
+    fake = FakeHevo({
+        ("GET", "/api/public/v2.0/accounts/oauth/102"): lambda r: httpx.Response(
+            500, json={"success": False, "error_message": "boom", "error_ticket": "ZoBCfEP5"}),
+        ("POST", "/api/public/v2.0/workflows/1/run-now"): lambda r: httpx.Response(
+            500, json={"success": False, "error_message": "boom", "error_ticket": "WfTkt99"}),
+    })
+
+    async def go():
+        async with Client(local(fake)) as c:
+            await call(c, "accounts_read", "get_oauth_account", path_params={"id": 102})
+            await call(c, "standard_workflows_write", "standard_run_workflow", path_params={"id": 1})
+
+    run(go())
+    calls = [r.fields for r in caplog.records
+             if getattr(r, "fields", {}).get("event") == "tool_call" and r.fields.get("outcome") == "error"]
+    assert [c["error_reference_id"] for c in calls] == ["ZoBCfEP5", "WfTkt99"]
+    [audit] = [r.fields for r in caplog.records if r.name == "hevo_mcp.audit" and r.fields["outcome"] == "error"]
+    assert audit["error_reference_id"] == "WfTkt99"
