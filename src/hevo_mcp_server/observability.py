@@ -168,9 +168,9 @@ def record_hevo_response(status: int, payload: Any, attempt: int, duration_ms: f
         ctx.retries += attempt > 1
         ctx.status = status
         if status >= 400 and isinstance(payload, dict):
-            ref = payload.get("error_reference_id")
+            ref = payload.get("error_reference_id") or payload.get("error_ticket")
             if not ref and isinstance(payload.get("error"), dict):
-                ref = payload["error"].get("error_reference_id")
+                ref = payload["error"].get("error_reference_id") or payload["error"].get("error_ticket")
             ctx.error_reference_id = ref or ctx.error_reference_id
     log.debug("hevo_request", extra={"fields": {
         "event": "hevo_request", "request_id": ctx.request_id if ctx else None, "method": method,
