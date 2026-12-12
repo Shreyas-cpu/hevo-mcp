@@ -315,5 +315,6 @@ def test_ordinary_values_come_back_unchanged():
         "description": "The key column is the primary key; session timeout is 30s",
         "name": "prod-token-pipeline", "db_user": "app", "ssl_ca_file_name": "ca.pem", "page_query_param": "page",
         "error": "Duplicate entry for key 'PRIMARY'", "password": "$secret_file:mysql-prod",
+        "note": "using password=$secret_file:mysql-prod",
     }
     assert sanitize.clean(kept) == kept

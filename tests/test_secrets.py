@@ -48,6 +48,14 @@ def test_references_are_found_anywhere_and_misplaced_ones_are_named():
     assert secrets.misplaced({"auth": {"client_secret": "$secret_file:x", "api_key": "$secret_file:k"}}) == []
     # A SaaS Source's credential is often just `token` or `key` (the skill names `token`).
     assert secrets.misplaced({"config": {"token": "$secret_file:t", "key": "$secret_file:k"}}) == []
+    # CamelCase, spaced, and versioned spellings of secret keys are accepted just like snake_case.
+    assert secrets.misplaced({
+        "clientSecret": "$secret_file:a",
+        "accessToken": "$secret_file:b",
+        "databasePassword": "$secret_file:c",
+        "api_token_v2": "$secret_file:d",
+    }) == []
+    assert secrets.misplaced({"Authorization": "$secret_file:a"}) == ["Authorization"]
 
 
 def test_a_reference_is_never_redacted_so_the_user_can_see_it():
