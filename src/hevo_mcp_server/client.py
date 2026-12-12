@@ -178,7 +178,7 @@ class HevoClient:
 
         while True:
             try:
-                if isinstance(page_limit, int) and page_limit > 0:
+                if isinstance(page_limit, int) and not isinstance(page_limit, bool) and page_limit > 0:
                     # Never ask for more rows than the cap leaves, so a page can't overshoot it.
                     query["limit"] = max(min(page_limit, self.settings.max_rows - len(rows)), 1)
                 if end is None:
@@ -194,11 +194,11 @@ class HevoClient:
             data = page.get("data") if isinstance(page, dict) else page
             data = data if isinstance(data, list) else []
             cursor = _next_cursor(page)
-            if byte_cap and rows:
+            if byte_cap:
                 # Under the result cap, the rows so far plus this page would be refused whole and the agent
                 # would get nothing: hand back the rows that fit and the cursor of this page instead.
                 size += len(json.dumps(data, separators=(",", ":"), default=str)) + 1
-                if size > byte_cap - byte_cap // 8:
+                if rows and size > byte_cap - byte_cap // 8:
                     return partial(query[cursor_param], "size")
             rows.extend(data)
             if on_page is not None:
